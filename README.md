@@ -2,36 +2,34 @@
 
 ![Build APK](https://github.com/bxy28x/universal-video-downloader/actions/workflows/build.yml/badge.svg)
 
-Android için basit bir video indirici. Sayfayı uygulama içindeki tarayıcıda açar, Chrome'un Network sekmesi gibi sayfanın yaptığı istekleri izler ve bulduğu `.mp4`, `.webm`, `.m3u8` bağlantılarını listeler. Listeden dokunarak indirirsin. Dosyalar **İndirilenler** klasörüne kaydedilir.
+Android için modern ve basit bir video indirici. Arkada **yt-dlp** ve **FFmpeg** çalışır; YouTube dahil binlerce siteyi destekler.
 
-## Kullanım
-1. Uygulamayı aç, sayfa bağlantısını yapıştır ve **Git**'e dokun.
-2. Gerekirse videoyu oynat.
-3. Alttaki listede bulunan bağlantılara dokun, indirme başlar.
+## Özellikler
+- Açılış ekranı ve logo, koyu modern arayüz
+- Link yapıştır → kalite seç (En iyi, 1080p, 720p, 480p, MP3) → indir
+- Başka uygulamadan **Paylaş → Universal Video Downloader** ile link gönderme
+- Video + ses otomatik birleştirilir (mp4)
+- **Tarayıcıyla bul:** yt-dlp'nin bulamadığı sitelerde sayfayı açıp ağ isteklerinden `.mp4` / `.m3u8` yakalar
+- **Motoru güncelle:** Bir site bozulursa yt-dlp'yi uygulama içinden güncelle
+- Dosyalar `İndirilenler/UniversalVideoDownloader` klasörüne kaydedilir
 
 ## APK'yı indirme
 - **Releases:** https://github.com/bxy28x/universal-video-downloader/releases
-- Ya da **Actions** sekmesinde son çalıştırmanın altındaki **universal-video-downloader-apk** dosyasını indir.
+- Ya da **Actions** sekmesinde son çalıştırmadaki **universal-video-downloader-apk** dosyası.
 - Kurarken "bilinmeyen kaynaklardan yükleme" izni gerekir (APK debug imzalıdır).
 
-## Kendin derleme
-GitHub'a her `main` push'unda otomatik derlenir. Yeni bir sürüm yayınlamak için:
+## Derleme
+`main`'e her push'ta GitHub Actions APK üretir. Sürüm yayınlamak için:
 
 ```bash
-git tag v1.0
-git push origin v1.0
+git tag v1.1
+git push origin v1.1
 ```
 
-Yerelde derlemek için JDK 17, Android SDK ve Gradle 8.9 gerekir:
+Yerelde: JDK 17 + Android SDK + Gradle 8.9 ile `gradle assembleDebug`.
 
-```bash
-gradle assembleDebug
-```
-
-APK `app/build/outputs/apk/debug/app-debug.apk` yoluna çıkar.
-
-## Sınırlar
-- DRM korumalı ve AES şifreli HLS akışları desteklenmez.
-- DASH (`.mpd`) desteklenmez.
-- HLS çıktısı `.ts` (fMP4 ise `.mp4`) olarak kaydedilir.
-- Yalnızca indirme hakkın olan içerikler için kullan.
+## Notlar
+- DRM korumalı içerikler (Netflix, Disney+ vb.) desteklenmez.
+- YouTube sık değişir; çalışmazsa önce **Motoru güncelle**'ye dokun.
+- APK ilk açılışta motoru kurar, birkaç saniye sürebilir. Boyut yaklaşık 100 MB'dır.
+- Yalnızca indirme hakkın olan içerikler için kullan; sitelerin kullanım şartlarına uy.

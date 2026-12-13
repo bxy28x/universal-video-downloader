@@ -1,206 +1,228 @@
 package com.example.videoindirici
 
 import android.app.Activity
-import android.app.DownloadManager
+import android.content.ClipboardManager
 import android.content.ContentValues
-import android.net.Uri
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
-import android.text.InputType
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.ArrayAdapter
-import android.widget.Button
+import android.view.Gravity
+import android.view.View
+import android.webkit.MimeTypeMap
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.io.File
 
 class MainActivity : Activity() {
-    private lateinit var web: WebView
+    private lateinit var input: EditText
     private lateinit var status: TextView
-    private lateinit var adapter: ArrayAdapter<String>
-    private val found = mutableListOf<String>()
-    private var pageUrl = ""
-    private var ua = ""
-    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    private lateinit var bar: ProgressBar
+    private lateinit var action: TextView
+    private lateinit var chips: List<TextView>
+    private val names = listOf("En iyi", "1080p", "720p", "480p", "MP3")
+    private var q = 0
+    private var busy = false
+    private var cancelled = false
+    private var procId = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val input = EditText(this).apply {
-            hint = "Sayfa bağlantısını yapıştır"
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+
+        fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
         }
-        val go = Button(this).apply { text = "Git" }
-
-        web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
-        ua = web.settings.userAgentString
-
-        // Chrome'daki Network sekmesinin karşılığı: sayfanın yaptığı her isteği burada görürüz.
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest
-            ): WebResourceResponse? {
-                val u = request.url.toString()
-                val p = request.url.path?.lowercase() ?: ""
-                if (u.contains(".m3u8") || p.endsWith(".mp4") || p.endsWith(".webm")) {
-                    runOnUiThread {
-                        if (u !in found) {
-                            found.add(u)
-                            adapter.notifyDataSetChanged()
-                            status.text = "${found.size} video bağlantısı bulundu. İndirmek için dokun."
-                        }
-                    }
-                }
-                return null
-            }
-
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                pageUrl = url
-            }
-        }
-
-        status = TextView(this).apply {
-            text = "Bağlantıyı gir, videoyu oynat; bulunanlar aşağıda listelenir."
-            setPadding(16, 8, 16, 8)
-        }
-        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, found)
-        val list = ListView(this)
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, i, _ -> download(found[i]) }
-
-        fun load() {
-            var u = input.text.toString().trim()
-            if (u.isEmpty()) return
-            if (!u.startsWith("http")) u = "https://$u"
-            found.clear()
-            adapter.notifyDataSetChanged()
-            web.loadUrl(u)
-        }
-        go.setOnClickListener { load() }
-        input.setOnEditorActionListener { _, _, _ -> load(); true }
-
-        val bar = LinearLayout(this).apply {
-            addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
-            addView(go)
-        }
-        val root = LinearLayout(this).apply {
+        fun lp(top: Int) = LinearLayout.LayoutParams(M, W).apply { topMargin = dp(top) }
+        fun card(vararg v: View) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(bar)
-            addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(status)
-            addView(list, LinearLayout.LayoutParams(MATCH, (160 * resources.displayMetrics.density).toInt()))
+            background = box(CARD, 20)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            v.forEach { addView(it) }
         }
-        setContentView(root)
+        fun outline(t: String, onClick: () -> Unit) = label(t, 14f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = box(CARD, 14)
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+            setOnClickListener { onClick() }
+        }
+
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_logo); background = grad(14) },
+                LinearLayout.LayoutParams(dp(52), dp(52)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(label("Universal Video Downloader", 18f, Color.WHITE, true))
+                addView(label("Link yapıştır, indir.", 13f, MUTED))
+            })
+        }
+
+        input = EditText(this).apply {
+            hint = "https://..."
+            setHintTextColor(MUTED); setTextColor(Color.WHITE); textSize = 15f
+            setSingleLine()
+            background = box(FIELD, 14)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val paste = label("Yapıştır", 14f, C2, true).apply {
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.let { input.setText(it) }
+            }
+        }
+        val titleRow = LinearLayout(this).apply {
+            addView(label("Video bağlantısı", 14f, MUTED), LinearLayout.LayoutParams(0, W, 1f))
+            addView(paste)
+        }
+        val chipRow = LinearLayout(this)
+        chips = names.mapIndexed { i, n ->
+            label(n, 13f, MUTED, true).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { q = i; paintChips() }
+            }
+        }
+        chips.forEach { chipRow.addView(it, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }) }
+        paintChips()
+
+        action = label("İndir", 17f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = grad(16)
+            setOnClickListener { if (busy) cancel() else begin() }
+        }
+
+        status = label("Hazır. Bir bağlantı yapıştır.", 14f, Color.WHITE)
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(C2)
+        }
+
+        val tools = LinearLayout(this).apply {
+            addView(outline("Tarayıcıyla bul") {
+                startActivity(Intent(this@MainActivity, BrowserActivity::class.java)
+                    .putExtra("url", Regex("https?://\\S+").find(input.text.toString())?.value))
+            }, LinearLayout.LayoutParams(0, W, 1f).apply { rightMargin = dp(6) })
+            addView(outline("Motoru güncelle") { updateEngine() }, LinearLayout.LayoutParams(0, W, 1f))
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(28), dp(20), dp(20))
+            addView(head)
+            addView(card(titleRow, input.also { }, chipRow.also { }), lp(24))
+            addView(action, LinearLayout.LayoutParams(M, dp(56)).apply { topMargin = dp(16) })
+            addView(card(status, bar), lp(16))
+            addView(tools, lp(16))
+            addView(label("Yalnızca indirme hakkın olan içerikler için kullan.", 12f, MUTED).apply { gravity = Gravity.CENTER }, lp(24))
+        }
+        setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(col) })
+
+        intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
+    }
+
+    private fun paintChips() = chips.forEachIndexed { i, c ->
+        c.background = if (i == q) grad(12) else box(FIELD, 12)
+        c.setTextColor(if (i == q) Color.WHITE else MUTED)
     }
 
     private fun say(msg: String) = runOnUiThread { status.text = msg }
 
-    private fun download(url: String) {
-        val ref = pageUrl
-        val name = "video_" + System.currentTimeMillis()
-        if (url.contains(".m3u8")) {
-            say("HLS indirme başladı...")
-            Thread {
-                try { downloadHls(url, ref, name) } catch (e: Exception) { say("Hata: ${e.message}") }
-            }.start()
+    private fun setBusy(b: Boolean) = runOnUiThread {
+        busy = b
+        action.text = if (b) "İptal" else "İndir"
+        bar.visibility = if (b) View.VISIBLE else View.GONE
+        bar.progress = 0
+    }
+
+    private fun cancel() {
+        cancelled = true
+        Thread { try { YoutubeDL.getInstance().destroyProcessById(procId) } catch (e: Exception) { } }.start()
+    }
+
+    private fun begin() {
+        val url = Regex("https?://\\S+").find(input.text.toString())?.value
+        if (url == null) { say("Geçerli bir bağlantı yapıştır."); return }
+        if (!App.finished) { say("Motor hazırlanıyor, birkaç saniye bekle..."); return }
+        if (!App.ready) { say("Motor başlatılamadı: ${App.error}"); return }
+
+        val id = "dl" + System.currentTimeMillis()
+        val tmp = File(cacheDir, id).apply { mkdirs() }
+        val req = YoutubeDLRequest(url)
+        req.addOption("--no-playlist")
+        req.addOption("--no-mtime")
+        req.addOption("-o", tmp.absolutePath + "/%(title).80s.%(ext)s")
+        val h = listOf(0, 1080, 720, 480)
+        if (q == 4) {
+            req.addOption("-x")
+            req.addOption("--audio-format", "mp3")
+            req.addOption("-f", "ba/b")
         } else {
-            val ext = if (url.substringBefore('?').endsWith(".webm")) "webm" else "mp4"
-            val req = DownloadManager.Request(Uri.parse(url))
-                .addRequestHeader("User-Agent", ua)
-                .addRequestHeader("Referer", ref)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "$name.$ext")
-            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
-            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            say("İndirme başladı: $name.$ext (İndirilenler klasörü)")
+            req.addOption("-f", if (q == 0) "bv*+ba/b" else "bv*[height<=${h[q]}]+ba/b[height<=${h[q]}]/b")
+            req.addOption("-S", "res,ext:mp4:m4a")
+            req.addOption("--merge-output-format", "mp4")
         }
-    }
 
-    private fun connect(url: String, ref: String): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.setRequestProperty("User-Agent", ua)
-        c.setRequestProperty("Referer", ref)
-        CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
-        c.connectTimeout = 15000
-        c.readTimeout = 30000
-        return c
-    }
-
-    private fun text(url: String, ref: String): String =
-        connect(url, ref).inputStream.bufferedReader().use { it.readText() }
-
-    private fun copy(url: String, ref: String, out: OutputStream) {
-        connect(url, ref).inputStream.use { it.copyTo(out) }
-    }
-
-    private fun downloadHls(start: String, ref: String, name: String) {
-        var base = start
-        var lines = text(base, ref).lines().map { it.trim() }
-
-        // Ana liste ise en yüksek kaliteli akışı seç
-        if (lines.any { it.startsWith("#EXT-X-STREAM-INF") }) {
-            var best = -1L
-            var bestUrl = ""
-            for (i in lines.indices) {
-                if (!lines[i].startsWith("#EXT-X-STREAM-INF")) continue
-                val bw = Regex("BANDWIDTH=(\\d+)").find(lines[i])?.groupValues?.get(1)?.toLong() ?: 0L
-                val rel = lines.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: continue
-                if (bw > best) { best = bw; bestUrl = URL(URL(base), rel).toString() }
+        procId = id
+        cancelled = false
+        setBusy(true)
+        say("Bağlanılıyor...")
+        Thread {
+            try {
+                YoutubeDL.getInstance().execute(req, id) { p, eta, _ ->
+                    runOnUiThread {
+                        bar.progress = p.toInt().coerceIn(0, 100)
+                        status.text = "İndiriliyor %${p.toInt()}  •  $eta sn kaldı"
+                    }
+                }
+                val files = tmp.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                    ?: emptyList()
+                if (files.isEmpty()) throw Exception("Dosya oluşmadı")
+                files.forEach { save(it) }
+                say("✓ Kaydedildi: İndirilenler/UniversalVideoDownloader\n${files.first().name}")
+            } catch (e: Exception) {
+                val last = (e.message ?: "").lines().lastOrNull { it.isNotBlank() } ?: "bilinmeyen hata"
+                say(if (cancelled) "İptal edildi." else "Hata: ${last.take(220)}\n\nYouTube vb. çalışmazsa \"Motoru güncelle\"ye dokun.")
+            } finally {
+                tmp.deleteRecursively()
+                setBusy(false)
             }
-            base = bestUrl
-            lines = text(base, ref).lines().map { it.trim() }
-        }
-
-        if (lines.any { it.startsWith("#EXT-X-KEY") && !it.contains("METHOD=NONE") }) {
-            say("Şifreli (AES) HLS akışı desteklenmiyor.")
-            return
-        }
-        val initUrl = lines.firstOrNull { it.startsWith("#EXT-X-MAP") }
-            ?.let { Regex("URI=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
-            ?.let { URL(URL(base), it).toString() }
-        val segs = lines.filter { it.isNotEmpty() && !it.startsWith("#") }
-            .map { URL(URL(base), it).toString() }
-        if (segs.isEmpty()) { say("Video parçası bulunamadı."); return }
-
-        val fmp4 = initUrl != null
-        val fileName = name + if (fmp4) ".mp4" else ".ts"
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, if (fmp4) "video/mp4" else "video/mp2t")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-        }
-        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw Exception("Dosya oluşturulamadı")
-        contentResolver.openOutputStream(uri)!!.use { out ->
-            initUrl?.let { copy(it, ref, out) }
-            segs.forEachIndexed { i, s ->
-                copy(s, ref, out)
-                say("İndiriliyor ${i + 1}/${segs.size}")
-            }
-        }
-        say("Bitti: İndirilenler/$fileName")
+        }.start()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    private fun save(f: File) {
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+        val v = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, f.name)
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/UniversalVideoDownloader")
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("Kaydedilemedi")
+        contentResolver.openOutputStream(uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+    }
+
+    private fun updateEngine() {
+        if (!App.ready) { say("Motor henüz hazır değil."); return }
+        say("yt-dlp güncelleniyor...")
+        Thread {
+            try {
+                YoutubeDL.getInstance().updateYoutubeDL(application, YoutubeDL.UpdateChannel.NIGHTLY)
+                say("Motor güncellendi. Tekrar dene.")
+            } catch (e: Exception) {
+                say("Güncelleme hatası: ${e.message?.take(150)}")
+            }
+        }.start()
     }
 }
