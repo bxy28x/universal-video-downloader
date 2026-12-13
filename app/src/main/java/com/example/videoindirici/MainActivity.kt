@@ -6,6 +6,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
+import android.webkit.CookieManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -23,6 +25,7 @@ import android.widget.TextView
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.net.URLDecoder
 
 class MainActivity : Activity() {
     private lateinit var input: EditText
@@ -35,6 +38,8 @@ class MainActivity : Activity() {
     private var busy = false
     private var cancelled = false
     private var procId = ""
+    private var nextRef: String? = null
+    private var nextUa: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,7 +118,7 @@ class MainActivity : Activity() {
         val tools = LinearLayout(this).apply {
             addView(outline("Tarayıcıyla bul") {
                 startActivity(Intent(this@MainActivity, BrowserActivity::class.java)
-                    .putExtra("url", Regex("https?://\\S+").find(input.text.toString())?.value))
+                    .putExtra("url", findUrl(input.text.toString())))
             }, LinearLayout.LayoutParams(0, W, 1f).apply { rightMargin = dp(6) })
             addView(outline("Motoru güncelle") { updateEngine() }, LinearLayout.LayoutParams(0, W, 1f))
         }
@@ -130,7 +135,7 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(col) })
 
-        intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
+        handle(intent)
     }
 
     private fun paintChips() = chips.forEachIndexed { i, c ->
@@ -153,7 +158,8 @@ class MainActivity : Activity() {
     }
 
     private fun begin() {
-        val url = Regex("https?://\\S+").find(input.text.toString())?.value
+        if (busy) { say("Başka bir indirme sürüyor."); return }
+        val url = findUrl(input.text.toString())
         if (url == null) { say("Geçerli bir bağlantı yapıştır."); return }
         if (!App.finished) { say("Motor hazırlanıyor, birkaç saniye bekle..."); return }
         if (!App.ready) { say("Motor başlatılamadı: ${App.error}"); return }
@@ -163,6 +169,10 @@ class MainActivity : Activity() {
         val req = YoutubeDLRequest(url)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")
+        cookieFile(url)?.let { req.addOption("--cookies", it.absolutePath) }
+        nextUa?.let { req.addOption("--user-agent", it) }
+        nextRef?.let { req.addOption("--add-header", "Referer:$it") }
+        nextRef = null; nextUa = null
         req.addOption("-o", tmp.absolutePath + "/%(title).80s.%(ext)s")
         val h = listOf(0, 1080, 720, 480)
         if (q == 4) {
@@ -194,12 +204,53 @@ class MainActivity : Activity() {
                 say("✓ Kaydedildi: İndirilenler/UniversalVideoDownloader\n${files.first().name}")
             } catch (e: Exception) {
                 val last = (e.message ?: "").lines().lastOrNull { it.isNotBlank() } ?: "bilinmeyen hata"
-                say(if (cancelled) "İptal edildi." else "Hata: ${last.take(220)}\n\nYouTube vb. çalışmazsa \"Motoru güncelle\"ye dokun.")
+                say(if (cancelled) "İptal edildi." else "Hata: ${last.take(220)}\n\nİpucu: Instagram/TikTok için önce \"Tarayıcıyla bul\" ile siteye giriş yap, sonra tekrar dene. Olmazsa \"Motoru güncelle\"ye dokun.")
             } finally {
                 tmp.deleteRecursively()
                 setBusy(false)
             }
         }.start()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(i: Intent?) {
+        i?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
+        i?.getStringExtra("media")?.let {
+            input.setText(it)
+            nextRef = i.getStringExtra("ref")
+            nextUa = i.getStringExtra("ua")
+            i.removeExtra("media")
+            begin()
+        }
+    }
+
+    // Paylaşım metninden, TikTok'un snssdk1340:// bağlantısından veya düz metinden gerçek linki çıkar
+    private fun findUrl(t: String): String? {
+        var u = Regex("https?://\\S+").find(t)?.value
+        if (u == null) {
+            val d = try { URLDecoder.decode(t, "UTF-8") } catch (e: Exception) { t }
+            u = Regex("https?://[^\\s&]+").find(d)?.value
+        }
+        if (u != null && u.contains("tiktok.com") && u.contains("/video/")) u = u.substringBefore('?')
+        return u
+    }
+
+    // Tarayıcı modunda giriş yapılmışsa o oturumu yt-dlp'ye çerez olarak ver (Instagram/TikTok için)
+    private fun cookieFile(url: String): File? {
+        return try {
+            val ck = CookieManager.getInstance().getCookie(url) ?: return null
+            val host = Uri.parse(url).host ?: return null
+            val dom = "." + host.split('.').takeLast(2).joinToString(".")
+            val exp = System.currentTimeMillis() / 1000 + 31536000
+            val lines = ck.split(";").map { it.trim() }.filter { it.contains('=') }
+                .joinToString("\n") { "$dom\tTRUE\t/\tTRUE\t$exp\t${it.substringBefore('=')}\t${it.substringAfter('=')}" }
+            File(cacheDir, "cookies.txt").also { it.writeText("# Netscape HTTP Cookie File\n$lines\n") }
+        } catch (e: Exception) { null }
     }
 
     private fun save(f: File) {

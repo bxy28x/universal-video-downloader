@@ -13,6 +13,9 @@ Android için modern ve basit bir video indirici. Arkada **yt-dlp** ve **FFmpeg*
 - **Motoru güncelle:** Bir site bozulursa yt-dlp'yi uygulama içinden güncelle
 - Dosyalar `İndirilenler/UniversalVideoDownloader` klasörüne kaydedilir
 
+## Instagram / TikTok
+Bu siteler çoğu zaman giriş ister. **Tarayıcıyla bul** ile siteye bir kez giriş yap; oturum çerezleri yt-dlp'ye otomatik verilir. Sonra linki ana ekrandan indir ya da tarayıcıda **Bu sayfayı indir**'e dokun.
+
 ## APK'yı indirme
 - **Releases:** https://github.com/bxy28x/universal-video-downloader/releases
 - Ya da **Actions** sekmesinde son çalıştırmadaki **universal-video-downloader-apk** dosyası.
@@ -22,8 +25,8 @@ Android için modern ve basit bir video indirici. Arkada **yt-dlp** ve **FFmpeg*
 `main`'e her push'ta GitHub Actions APK üretir. Sürüm yayınlamak için:
 
 ```bash
-git tag v1.2
-git push origin v1.2
+git tag v1.3
+git push origin v1.3
 ```
 
 Yerelde: JDK 17 + Android SDK + Gradle 8.9 ile `gradle assembleDebug`.
