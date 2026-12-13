@@ -25,8 +25,8 @@ Bu siteler çoğu zaman giriş ister. **Tarayıcıyla bul** ile siteye bir kez g
 `main`'e her push'ta GitHub Actions APK üretir. Sürüm yayınlamak için:
 
 ```bash
-git tag v1.3
-git push origin v1.3
+git tag v1.4
+git push origin v1.4
 ```
 
 Yerelde: JDK 17 + Android SDK + Gradle 8.9 ile `gradle assembleDebug`.

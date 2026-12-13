@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var procId = ""
     private var nextRef: String? = null
     private var nextUa: String? = null
+    private var nextHdrs: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,10 +170,22 @@ class MainActivity : Activity() {
         val req = YoutubeDLRequest(url)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")
-        cookieFile(url)?.let { req.addOption("--cookies", it.absolutePath) }
+        cookieFile(listOfNotNull(url, nextRef))?.let { req.addOption("--cookies", it.absolutePath) }
         nextUa?.let { req.addOption("--user-agent", it) }
-        nextRef?.let { req.addOption("--add-header", "Referer:$it") }
-        nextRef = null; nextUa = null
+        // Tarayıcının bu video isteğinde gönderdiği başlıkların aynısını yt-dlp'ye ver (403'ü önler)
+        val hd = mutableMapOf<String, String>()
+        nextHdrs?.lines()?.forEach { l ->
+            if (l.contains(':')) hd[l.substringBefore(':').trim()] = l.substringAfter(':').trim()
+        }
+        val ref = nextRef
+        if (ref != null && ref != url) {
+            if (hd.keys.none { it.equals("referer", true) }) hd["Referer"] = ref
+            val ru = Uri.parse(ref)
+            if (hd.keys.none { it.equals("origin", true) } && ru.scheme != null && ru.host != null)
+                hd["Origin"] = "${ru.scheme}://${ru.host}"
+        }
+        hd.forEach { (k, v) -> if (k.isNotEmpty()) req.addOption("--add-header", "$k:$v") }
+        nextRef = null; nextUa = null; nextHdrs = null
         req.addOption("-o", tmp.absolutePath + "/%(title).80s.%(ext)s")
         val h = listOf(0, 1080, 720, 480)
         if (q == 4) {
@@ -204,7 +217,7 @@ class MainActivity : Activity() {
                 say("✓ Kaydedildi: İndirilenler/UniversalVideoDownloader\n${files.first().name}")
             } catch (e: Exception) {
                 val last = (e.message ?: "").lines().lastOrNull { it.isNotBlank() } ?: "bilinmeyen hata"
-                say(if (cancelled) "İptal edildi." else "Hata: ${last.take(220)}\n\nİpucu: Instagram/TikTok için önce \"Tarayıcıyla bul\" ile siteye giriş yap, sonra tekrar dene. Olmazsa \"Motoru güncelle\"ye dokun.")
+                say(if (cancelled) "İptal edildi." else "Hata: ${last.take(220)}\n\n" + (if (last.contains("403")) "403: Site isteği reddetti. Tarayıcı modunda videoyu yeniden oynatıp listeden hemen dokun; bağlantılar süreli olabilir." else "İpucu: Instagram/TikTok için önce \"Tarayıcıyla bul\" ile siteye giriş yap, sonra tekrar dene. Olmazsa \"Motoru güncelle\"ye dokun."))
             } finally {
                 tmp.deleteRecursively()
                 setBusy(false)
@@ -224,6 +237,7 @@ class MainActivity : Activity() {
             input.setText(it)
             nextRef = i.getStringExtra("ref")
             nextUa = i.getStringExtra("ua")
+            nextHdrs = i.getStringExtra("hdrs")
             i.removeExtra("media")
             begin()
         }
@@ -240,16 +254,23 @@ class MainActivity : Activity() {
         return u
     }
 
-    // Tarayıcı modunda giriş yapılmışsa o oturumu yt-dlp'ye çerez olarak ver (Instagram/TikTok için)
-    private fun cookieFile(url: String): File? {
+    // Tarayıcı oturumundaki çerezleri (video + sayfa adresi için) yt-dlp'ye ver
+    private fun cookieFile(urls: List<String>): File? {
         return try {
-            val ck = CookieManager.getInstance().getCookie(url) ?: return null
-            val host = Uri.parse(url).host ?: return null
-            val dom = "." + host.split('.').takeLast(2).joinToString(".")
             val exp = System.currentTimeMillis() / 1000 + 31536000
-            val lines = ck.split(";").map { it.trim() }.filter { it.contains('=') }
-                .joinToString("\n") { "$dom\tTRUE\t/\tTRUE\t$exp\t${it.substringBefore('=')}\t${it.substringAfter('=')}" }
-            File(cacheDir, "cookies.txt").also { it.writeText("# Netscape HTTP Cookie File\n$lines\n") }
+            val lines = mutableListOf<String>()
+            for (u in urls.distinct()) {
+                val ck = CookieManager.getInstance().getCookie(u) ?: continue
+                val host = Uri.parse(u).host ?: continue
+                val dom = "." + host.split('.').takeLast(2).joinToString(".")
+                ck.split(";").map { it.trim() }.filter { it.contains('=') }.forEach {
+                    lines += "$dom\tTRUE\t/\tTRUE\t$exp\t${it.substringBefore('=')}\t${it.substringAfter('=')}"
+                }
+            }
+            if (lines.isEmpty()) null
+            else File(cacheDir, "cookies.txt").also {
+                it.writeText("# Netscape HTTP Cookie File\n" + lines.distinct().joinToString("\n") + "\n")
+            }
         } catch (e: Exception) { null }
     }
 

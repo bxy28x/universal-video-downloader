@@ -25,6 +25,7 @@ class BrowserActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var adapter: ArrayAdapter<String>
     private val found = mutableListOf<String>()
+    private val hdrs = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var pageUrl = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,7 @@ class BrowserActivity : Activity() {
                 val p = request.url.path?.lowercase() ?: ""
                 val media = u.contains(".m3u8") ||
                     listOf(".mp4", ".webm", ".mov", ".m4v", ".mpd").any { p.endsWith(it) }
+                if (media) hdrs[u] = headerLine(request)
                 if (media) runOnUiThread {
                     if (u !in found) {
                         found.add(u); adapter.notifyDataSetChanged()
@@ -133,6 +135,14 @@ class BrowserActivity : Activity() {
         intent.getStringExtra("url")?.let { input.setText(it); load() }
     }
 
+    // WebView'in bu istekte gönderdiği başlıklar (Referer, Origin, User-Agent...)
+    private fun headerLine(r: WebResourceRequest): String {
+        val skip = setOf("cookie", "range", "host", "accept-encoding", "connection", "content-length",
+            "x-requested-with", "if-none-match", "if-modified-since", "cache-control", "pragma")
+        return r.requestHeaders.filter { it.key.lowercase() !in skip }
+            .entries.joinToString("\n") { "${it.key}:${it.value}" }
+    }
+
     // İndirmeyi ana ekrandaki yt-dlp motoruna devret (HLS/şifreli akış, çerez, Referer dahil)
     private fun send(url: String) {
         startActivity(
@@ -141,6 +151,7 @@ class BrowserActivity : Activity() {
                 .putExtra("media", url)
                 .putExtra("ref", pageUrl)
                 .putExtra("ua", web.settings.userAgentString)
+                .putExtra("hdrs", hdrs[url] ?: "")
         )
         finish()
     }
