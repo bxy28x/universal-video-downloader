@@ -171,7 +171,7 @@ class MainActivity : Activity() {
             req.addOption("-f", "ba/b")
         } else {
             req.addOption("-f", if (q == 0) "bv*+ba/b" else "bv*[height<=${h[q]}]+ba/b[height<=${h[q]}]/b")
-            req.addOption("-S", "res,ext:mp4:m4a")
+            req.addOption("-S", "vcodec:h264,res,acodec:aac")
             req.addOption("--merge-output-format", "mp4")
         }
 

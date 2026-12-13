@@ -22,8 +22,8 @@ Android için modern ve basit bir video indirici. Arkada **yt-dlp** ve **FFmpeg*
 `main`'e her push'ta GitHub Actions APK üretir. Sürüm yayınlamak için:
 
 ```bash
-git tag v1.1
-git push origin v1.1
+git tag v1.2
+git push origin v1.2
 ```
 
 Yerelde: JDK 17 + Android SDK + Gradle 8.9 ile `gradle assembleDebug`.
